@@ -48,42 +48,46 @@ Branch `feature/physical-bingo`. Checkpoint commit `530cf9b`, then the submissio
 - **No PostgreSQL test ran today after the latest changes.** Free memory (4.4 to 4.7 GB) is below the frozen runner's gate (12 readings at or above 4,500 MB), and the gate was not lowered.
 - The pg test files now list 0020 as applied, so several of them will fail until 0020 is approved and restored (section 5).
 
-## 3. Working demonstration status
-**Not verified live.** The application has not been started in this session, so none of the 8 demonstration steps has been checked in a browser. The cause is below.
+## 3. Working demonstration status (updated 2026-12-09)
+**Not verified live yet.** None of the 9 demo tests has been run, because the backend has not been started.
 
-**The blocker.**
-- The server applies every pending migration in `src/db/migrations/` when it starts (`src/db/bootPostgres.ts:125`).
-- `physical_bingo_local` is at migration 0007.
-- So starting the app against it would migrate it to 0019, and that needs the owner's explicit approval. It was not done.
+Done:
+- **Isolation check.** On 127.0.0.1:5434 the physical databases were `physical_bingo_dev`, `physical_bingo_local`, `physical_bingo_p5k_rehearsal`, `physical_bingo_t7` and `physical_bingo_test`. `physical_bingo_demo` did not exist.
+- **`physical_bingo_demo` created** (owner approved). It is empty (0 tables), with the same encoding and collation as `physical_bingo_local` (UTF8, English_United Kingdom.1252). No other database was changed.
+- **The migrations folder ends at 0019.** 0020 is parked in `physicalbackend/parked/0020/`. The backend's first start therefore applies 0001 to 0019, to the database named in `PHYSICAL_DATABASE_URL` only.
+- **Frontend served** at http://127.0.0.1:5173/dashboard/ and http://127.0.0.1:5173/tv/ (both answer 200).
 
-**The safest workaround: a separate, new demo database.**
-- The app creates it from 0001 to 0019 at its first start. This is the same migration sequence rehearsed on 2026-12-08, and it touches no existing data.
-- `physical_bingo_local` and the rehearsal databases stay untouched.
-- It needs the owner's approval, because it creates a database on 5434.
+Blockers:
+1. **`physicalbackend/.env` still points `PHYSICAL_DATABASE_URL` at `physical_bingo_local`.** Starting the backend now would migrate the local database, so it was NOT started. Changing a secrets file was refused by the session's permission check, so the owner must make this one edit (section 4, step 1).
+2. **The botbackend admin API is not running.** The main admin's sign-in is checked through it. It belongs to Online Bingo and was not started, by the rule "do not touch Online Bingo". The owner starts it as usual.
+3. **Redis** is listening on 6380 and 6381 and was not touched.
+4. **Free memory was 3.7 GB** during this step. The PostgreSQL server was slow: creating the database took about 3 minutes. Close other programs before the demo.
 
 ## 4. How to start the application (demo database)
-Prerequisites:
-- PostgreSQL on 127.0.0.1:5434;
-- the physical Redis;
-- the botbackend admin API, which checks the main admin's token (sign-in only; nothing of the online game is changed);
-- Bun.
-
-1. In your private `physicalbackend/.env` (never committed), set `PHYSICAL_DATABASE_URL` to a NEW database whose name starts with `physical`, for example `physical_bingo_demo`. Create it first in pgAdmin or psql: `CREATE DATABASE physical_bingo_demo;`. Keep `PHYSICAL_AUDIT_SECRET` and `PHYSICAL_DISPLAY_SECRET` set.
-2. Start the backend:
+1. **Owner, by hand.** In `physicalbackend/.env`, change only the database name at the end of `PHYSICAL_DATABASE_URL` from `physical_bingo_local` to `physical_bingo_demo`. Leave everything else as it is. Keep `PHYSICAL_AUDIT_SECRET` and `PHYSICAL_DISPLAY_SECRET` set. A copy of the file before the edit can be kept as `.env.before-demo`, which git ignores.
+2. Check the target before starting. This prints the host, port and database name only:
+   ```
+   cd physicalbackend
+   node -e "const l=require('fs').readFileSync('.env','utf8').split(/?
+/).find(x=>x.startsWith('PHYSICAL_DATABASE_URL='));const u=new URL(l.slice(22).replace(/^[\"']|[\"']$/g,''));console.log(u.hostname,u.port,u.pathname)"
+   ```
+   It must print `127.0.0.1 5434 /physical_bingo_demo`. Do not start the backend otherwise.
+3. Start the admin API (botbackend) and the physical Redis with their existing configuration.
+4. Start the backend:
    ```
    cd physicalbackend
    bun src/index.ts
    ```
-   It listens on port 4100. The first start applies 0001 to 0019 to the demo database only.
-3. Serve the pages:
+   It listens on port 4100. The first start applies 0001 to 0019 to `physical_bingo_demo` and verifies its new, empty audit chain.
+5. Serve the pages (already running in this session):
    ```
    cd physicalfrontend
-   python -m http.server 5173
+   python -m http.server 5173 --bind 127.0.0.1
    ```
    Then open:
    - dashboard: http://localhost:5173/dashboard/
    - TV: http://localhost:5173/tv/
-4. Demo order:
+6. Demo order:
    1. main admin signs in;
    2. create and activate a deck; register cartelas;
    3. an operator signs in;
@@ -94,8 +98,10 @@ Prerequisites:
    8. record the payouts; close the round;
    9. cancel another round and record its refunds;
    10. open History, Record and Integrity.
+7. After the demo, change the database name in `.env` back to `physical_bingo_local` only when the owner approves migrating it. Until then, keep the backend pointed at the demo database or stopped.
 
 ## 5. Database and migration status
+- `physical_bingo_demo`: created empty on 2026-12-09 for the demo; it receives 0001 to 0019 at the backend's first start.
 - `physical_bingo_local`:
   - migrations 0001 to 0007;
   - backed up and verified on 2026-12-08;
