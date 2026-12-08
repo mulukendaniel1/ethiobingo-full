@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The TV display (Stage 4K-b): read only, opened by the operator dashboard in a second window and moved to the HDMI/VGA screen.
+       physical-api-base is the physicalbackend origin; connect-src below must name the same origin. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src http://localhost:4100; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="physical-api-base" content="http://localhost:4100">
+  <title>Bingo TV</title>
+  <link rel="stylesheet" href="./tv.css">
+  <script type="module" src="./tv.js"></script>
+</head>
+<body>
+  <!-- S4-TV-UI-1 layout: header, current ball (left), 1 to 75 board in five B-I-N-G-O columns (centre), calls by letter (right),
+       previous five (bottom). Display only: every figure is written by tv.js from the board state, nothing here is a control. -->
+  <main class="tv" id="tv" data-status="none">
+    <header class="top">
+      <p class="brand">Ethio Bingo</p>
+      <p class="status" id="status">Waiting for the next round</p>
+      <p class="winners" id="winners" aria-live="assertive" hidden></p>
+    </header>
+    <section class="side" aria-label="Current ball">
+      <h2 class="panel-title">Current ball</h2>
+      <div class="current" id="current" aria-live="polite">
+        <span class="current-letter" id="current-letter"></span>
+        <span class="current-number" id="current-number">–</span>
+      </div>
+      <dl class="facts">
+        <div class="fact"><dt>Total calls</dt><dd class="count" id="count">0</dd></div>
+        <div class="fact"><dt>Previous call</dt><dd id="previous-call">–</dd></div>
+      </dl>
+    </section>
+    <section class="board" id="board" aria-label="Numbers 1 to 75"></section>
+    <section class="info" aria-label="Calls by letter">
+      <h2 class="panel-title">Calls by letter</h2>
+      <ul class="letters" id="letter-counts"></ul>
+      <dl class="facts">
+        <div class="fact"><dt>Numbers remaining</dt><dd id="remaining">75</dd></div>
+      </dl>
+    </section>
+    <section class="recent" aria-label="Previous five">
+      <h2 class="previous-title">Previous five</h2>
+      <ol class="previous" id="previous"></ol>
+    </section>
+  </main>
+  <div class="banner" id="banner" hidden></div>
+  <p class="sound-hint" id="sound-hint" aria-live="polite"></p>
+  <button type="button" class="fullscreen" id="fullscreen">Full screen</button>
+</body>
+</html>

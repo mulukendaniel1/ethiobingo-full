@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Operator dashboard (Stage S3b). LOCAL development profile only: the physicalbackend on localhost:4100 and the local admin
+       API stub on 127.0.0.1:4599, page served from http://localhost:5173. config.js refuses to start unless physical-api-base and
+       physical-admin-login are allowed by connect-src below. Production values are written into the deployed copy by the separate
+       deployment stage (one HTTPS origin behind the reverse proxy); they are not part of this file. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src http://localhost:4100 http://127.0.0.1:4599; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="physical-api-base" content="http://localhost:4100">
+  <meta name="physical-admin-login" content="http://127.0.0.1:4599/api/admin/login">
+  <title>Ethio Bingo Physical - Operator</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script type="module" src="dashboard.js"></script>
+</head>
+<body>
+  <div id="app">
+    <noscript>The operator dashboard needs JavaScript.</noscript>
+  </div>
+</body>
+</html>

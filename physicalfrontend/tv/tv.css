@@ -1,0 +1,164 @@
+/* The TV display (Stage 4K-b; redesigned in S4-TV-UI-1). Sized for a 16:9 screen across the room; no external fonts or images.
+   Layout: header (brand, round status), current ball (left), the 1 to 75 board in five vertical B-I-N-G-O columns (centre), calls
+   by letter (right), previous five (bottom centre). The banner, sound hint and Full screen button are fixed overlays; each has a
+   reserved place (the header centre, the bottom-left and bottom-right corners) so none of them covers the board or a figure. */
+:root {
+  --bg: #121419;
+  --bg-lift: #1b1f27;
+  --panel: #1c1f27;
+  --panel-low: #181b22;
+  --panel-edge: #2c313c;
+  --cell: #242832;
+  --cell-text: #7f8899;
+  --text: #ffffff;
+  --muted: #a8b0c0;
+  --accent: #2f7bff;
+  --accent-deep: #1c5ad6;
+  --accent-light: #6ea6ff;
+  --accent-glow: rgba(47, 123, 255, .5);
+  --called: #eef2f8;
+  --called-text: #101725;
+  --go: #3ddc84;
+  --hold: #ffb020;
+  --win: #ffd54a;
+  --alert: #c62828;
+  --pad-x: 1.6vw;
+  --pad-y: 2.2vh;
+  --gap-x: 1.2vw;
+  --gap-y: 1.6vh;
+  --side-w: clamp(13rem, 21vw, 36rem);
+  --info-w: clamp(11rem, 17vw, 30rem);
+  --fs-w: var(--info-w);
+  --top-h: 8vh;
+  --bottom-h: 15vh;
+  --radius: clamp(.5rem, 1vw, 1.25rem);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+body { background: radial-gradient(ellipse at 50% 0%, var(--bg-lift), var(--bg) 70%); }
+body.idle { cursor: none; }
+
+.tv {
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) var(--info-w);
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--bottom-h);
+  grid-template-areas: "top top top" "side board info" ". recent .";
+  gap: var(--gap-y) var(--gap-x);
+  height: 100vh;
+  padding: var(--pad-y) var(--pad-x);
+  transition: opacity .3s;
+}
+.tv.stale { opacity: .45; }
+
+/* ---- ball colours by letter (approved: B blue, I pink, N red, G green, O orange). tv.js puts data-letter on every element that
+   shows a ball or a letter (current ball, board column, calls by letter, previous five); each takes its colours from these
+   variables. The accent blue stays for the page itself (brand, status, Full screen). */
+[data-letter="B"] { --ball: #2f7bff; --ball-light: #6ea6ff; --ball-deep: #1c5ad6; --ball-glow: rgba(47, 123, 255, .5); }
+[data-letter="I"] { --ball: #e8488f; --ball-light: #f78bbd; --ball-deep: #b8236a; --ball-glow: rgba(232, 72, 143, .5); }
+[data-letter="N"] { --ball: #e53935; --ball-light: #ff7b73; --ball-deep: #b71c1c; --ball-glow: rgba(229, 57, 53, .5); }
+[data-letter="G"] { --ball: #22a447; --ball-light: #6edb8c; --ball-deep: #167a33; --ball-glow: rgba(34, 164, 71, .5); }
+[data-letter="O"] { --ball: #f57c00; --ball-light: #ffb04d; --ball-deep: #c25e00; --ball-glow: rgba(245, 124, 0, .5); }
+
+/* ---- header: brand left, round status right; the centre is kept free for the banner */
+.top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: var(--gap-x); min-width: 0; }
+.brand { display: flex; align-items: center; gap: .5em; max-width: var(--side-w); margin: 0; font-size: min(3.4vh, 2.2vw); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.brand::before { content: ""; flex: none; width: .8em; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--accent-light), var(--accent) 60%); box-shadow: 0 0 1.2vh var(--accent-glow); }
+.status { max-width: var(--info-w); margin: 0; padding: .35em 1em; border: .25vh solid var(--panel-edge); border-radius: 999px; background: var(--panel); font-size: min(2.6vh, 1.7vw); font-weight: 700; line-height: 1.15; text-align: center; }
+.tv[data-status="drawing"] .status { color: var(--go); border-color: var(--go); }
+.tv[data-status="paused"] .status, .tv[data-status="cancelled"] .status, .tv[data-status="win_pending"] .status { color: var(--hold); border-color: var(--hold); }
+.tv[data-status="won"] .status { color: var(--win); border-color: var(--win); }
+/* P5-I: the confirmed winning cartela numbers, beside the status once the round is won */
+.winners { max-width: var(--info-w); margin: 0; padding: .35em 1em; border: .25vh solid var(--win); border-radius: 999px; background: var(--panel); color: var(--win); font-size: min(3vh, 2vw); font-weight: 800; line-height: 1.15; text-align: center; }
+.winners[hidden] { display: none; }
+
+/* ---- side and info panels */
+.side, .info { display: flex; flex-direction: column; align-items: center; gap: 2vh; min-width: 0; min-height: 0; padding: 2.4vh 1.2vw; border: 1px solid var(--panel-edge); border-radius: var(--radius); background: linear-gradient(180deg, var(--panel), var(--panel-low)); overflow: hidden; }
+.side { grid-area: side; }
+.info { grid-area: info; }
+.panel-title, .previous-title { margin: 0; color: var(--muted); font-size: min(1.9vh, 1.2vw); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+
+.current { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; width: min(17vw, 33vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--ball-light, var(--accent-light)), var(--ball, var(--accent)) 45%, var(--ball-deep, var(--accent-deep))); box-shadow: 0 0 0 .6vh rgba(255, 255, 255, .14), 0 0 4vh var(--ball-glow, var(--accent-glow)); color: var(--text); }
+.current:has(.current-letter:empty) { background: radial-gradient(circle at 35% 30%, #3a404d, var(--cell)); box-shadow: 0 0 0 .6vh rgba(255, 255, 255, .06); color: var(--muted); }
+.current-letter { font-size: min(3.6vw, 6.4vh); font-weight: 800; line-height: 1; opacity: .9; }
+.current-number { font-size: min(7.6vw, 13.5vh); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.facts { display: grid; gap: 1.2vh; width: 100%; margin: 0; }
+.fact { display: flex; align-items: baseline; justify-content: space-between; gap: .8vw; padding: 1.2vh 1vw; border-radius: calc(var(--radius) * .7); background: var(--cell); }
+.fact dt { color: var(--muted); font-size: min(2vh, 1.25vw); font-weight: 600; }
+.fact dd { margin: 0; font-size: min(4.2vh, 2.6vw); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.letters { display: grid; gap: 1vh; width: 100%; margin: 0; padding: 0; list-style: none; }
+.letters li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .8vw; padding: .8vh .8vw; border-radius: calc(var(--radius) * .7); background: var(--cell); }
+.lc-letter { display: grid; place-items: center; width: min(2.8vw, 5vh); aspect-ratio: 1; border-radius: 50%; background: var(--ball, var(--accent)); font-size: min(1.6vw, 2.8vh); font-weight: 900; }
+.lc-count { justify-self: end; font-size: min(2.2vw, 3.8vh); font-weight: 800; font-variant-numeric: tabular-nums; }
+.lc-of { color: var(--muted); font-size: min(1.1vw, 1.9vh); font-weight: 600; }
+
+/* ---- the board: tv.js builds one .row per letter (a header and 15 cells); here each .row is a vertical column */
+.board { grid-area: board; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 .9vw; min-width: 0; min-height: 0; padding: 1.6vh 1vw; border: 1px solid var(--panel-edge); border-radius: var(--radius); background: linear-gradient(180deg, var(--panel), var(--panel-low)); }
+.row { display: grid; grid-template-rows: 1.5fr repeat(15, minmax(0, 1fr)); gap: .55vh; min-height: 0; }
+.letter { display: grid; place-items: center; margin-bottom: .5vh; border-radius: calc(var(--radius) * .7); background: linear-gradient(180deg, var(--ball-light, var(--accent-light)), var(--ball, var(--accent)) 40%, var(--ball-deep, var(--accent-deep))); color: var(--text); font-size: min(2.6vw, 3.6vh); font-weight: 900; line-height: 1; }
+.cell { display: grid; place-items: center; min-height: 0; border-radius: calc(var(--radius) * .55); background: var(--cell); color: var(--cell-text); font-size: min(2.1vw, 2.7vh); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color .25s, color .25s; }
+.cell.drawn { background: var(--called); color: var(--called-text); font-weight: 800; }
+.cell.latest { background: var(--ball, var(--accent)); color: var(--text); font-weight: 900; box-shadow: inset 0 0 0 .3vh var(--text), 0 0 2vh var(--ball-glow, var(--accent-glow)); }
+
+/* ---- previous five, most recent first; the first one is the previous call */
+.recent { grid-area: recent; display: flex; align-items: center; justify-content: center; gap: 1.4vw; min-width: 0; padding: 1vh 1.4vw; border: 1px solid var(--panel-edge); border-radius: var(--radius); background: linear-gradient(180deg, var(--panel), var(--panel-low)); }
+.previous { display: flex; gap: 1vw; margin: 0; padding: 0; list-style: none; }
+.previous li { display: grid; place-content: center; justify-items: center; width: min(5vw, 10vh); aspect-ratio: 1; border: .3vh solid var(--panel-edge); border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--ball-light, #3b4250), var(--ball, var(--cell)) 55%, var(--ball-deep, var(--cell))); line-height: 1; font-variant-numeric: tabular-nums; }
+.previous li:first-child { border-color: var(--text); }
+.prev-letter { color: rgba(255, 255, 255, .85); font-size: min(1.2vw, 2.2vh); font-weight: 700; }
+.prev-number { font-size: min(2.2vw, 4.2vh); font-weight: 800; }
+
+/* ---- overlays, each in its reserved place */
+.banner { position: fixed; top: var(--pad-y); left: calc(var(--pad-x) + var(--side-w) + var(--gap-x)); right: calc(var(--pad-x) + var(--info-w) + var(--gap-x)); display: flex; align-items: center; justify-content: center; width: fit-content; min-height: var(--top-h); margin-inline: auto; padding: .6vh 1.6vw; border-radius: var(--radius); background: var(--alert); box-shadow: 0 .8vh 3vh rgba(0, 0, 0, .45); color: #fff; font-size: min(2.6vh, 1.7vw); font-weight: 700; line-height: 1.2; text-align: center; }
+.banner[data-kind="connecting"] { background: var(--accent-deep); }
+.banner[data-kind="reconnecting"] { background: #8a5a00; }
+.banner[hidden] { display: none; }
+
+.sound-hint { position: fixed; left: var(--pad-x); bottom: var(--pad-y); width: var(--side-w); max-height: var(--bottom-h); margin: 0; padding: 1vh 1vw; overflow: hidden; border: 1px solid var(--panel-edge); border-radius: var(--radius); background: var(--cell); color: var(--text); font-size: min(1.9vh, 1.2vw); line-height: 1.25; opacity: .9; }
+.sound-hint[data-kind="blocked"] { border-color: var(--hold); background: #8a5a00; }
+.sound-hint[hidden] { display: none; }
+
+button.fullscreen { position: fixed; right: var(--pad-x); bottom: var(--pad-y); width: var(--fs-w); max-height: var(--bottom-h); padding: 1.4vh 1vw; border: 0; border-radius: var(--radius); background: var(--accent); box-shadow: 0 .6vh 2vh rgba(47, 123, 255, .35); color: #fff; font: inherit; font-size: min(2.2vh, 1.4vw); font-weight: 700; cursor: pointer; }
+button.fullscreen:hover, button.fullscreen:focus-visible { background: #4a8dff; outline: .3vh solid var(--text); outline-offset: .3vh; }
+/* button.fullscreen, never .fullscreen alone: tv.js also puts the class fullscreen on <body> while in full screen */
+:fullscreen button.fullscreen, body.fullscreen button.fullscreen { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tv, .cell { transition: none; }
+}
+
+/* 4:3 and VGA screens: the side and info panels stack on the left of the board; the previous five sit under the board, between the
+   sound hint (bottom left) and a narrower Full screen button (bottom right). */
+@media (max-aspect-ratio: 4/3) {
+  :root { --side-w: 32vw; --info-w: 22vw; --fs-w: 13vw; --top-h: 8vh; --bottom-h: 14vh; --gap-y: 1.4vh; }
+  .tv { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: var(--top-h) auto minmax(0, 1fr) var(--bottom-h); grid-template-areas: "top top" "side board" "info board" ". recent"; }
+  .brand { font-size: min(3.4vh, 3vw); }
+  .status { font-size: min(2.6vh, 2.4vw); }
+  .banner { font-size: min(2.6vh, 2.4vw); }
+  .side, .info { gap: 1.4vh; padding: 1.6vh 1.2vw; }
+  .panel-title, .previous-title { font-size: min(1.9vh, 1.8vw); }
+  .current { width: min(28vw, 17vh); }
+  .current-letter { font-size: min(4vw, 3.6vh); }
+  .current-number { font-size: min(8vw, 8vh); }
+  .side .facts { grid-template-columns: 1fr 1fr; }
+  .fact { flex-direction: column; align-items: center; gap: .6vh; padding: 1vh .8vw; }
+  .fact dt { font-size: min(1.9vh, 1.8vw); }
+  .fact dd { font-size: min(3.6vh, 3.4vw); }
+  .info .fact { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .letters { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .8vw; }
+  .letters li { grid-template-columns: 1fr; justify-items: center; gap: .4vh; padding: .8vh .4vw; }
+  .lc-letter { width: min(4.4vw, 4.4vh); font-size: min(2.4vw, 2.6vh); }
+  .lc-count { justify-self: center; font-size: min(3.4vw, 3.4vh); }
+  .lc-of { font-size: min(1.7vw, 1.7vh); }
+  .board { gap: 0 1vw; padding: 1.2vh 1vw; }
+  .letter { font-size: min(3.6vw, 3.2vh); }
+  .cell { font-size: min(3vw, 2.6vh); }
+  .recent { margin-right: calc(var(--fs-w) + var(--gap-x)); gap: 1vw; padding: .8vh .8vw; }
+  .previous { gap: .8vw; }
+  .previous li { width: min(6vw, 9vh); }
+  .prev-letter { font-size: min(1.8vw, 1.9vh); }
+  .prev-number { font-size: min(3.2vw, 3.6vh); }
+  .sound-hint { font-size: min(2vh, 1.9vw); }
+  button.fullscreen { font-size: min(2.2vh, 2vw); }
+}

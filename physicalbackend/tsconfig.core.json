@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/config.ts", "src/lib", "src/auth", "src/routes", "src/domain", "src/realtime", "src/db/collections.ts", "test"],
+  "exclude": ["src/lib/redisAdapter.ts", "src/lib/bootRedis.ts"]
+}

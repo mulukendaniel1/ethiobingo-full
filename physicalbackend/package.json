@@ -1,0 +1,32 @@
+{
+  "name": "physicalbackend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Physical (cash) bingo service. Isolated from the online game: own database, own Redis prefix, no wallet access.",
+  "engines": {
+    "node": ">=22.18.0",
+    "bun": ">=1.2.0"
+  },
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "db:migrate": "bun src/db/migrateCli.ts",
+    "test:pg": "node --import ./test/helpers/requirePg.ts --test \"test/pg.*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "typecheck:core": "tsc -p tsconfig.core.json"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "^1.4.1",
+    "elysia": "^1.4.25",
+    "ioredis": "^5.9.3",
+    "mongoose": "^9.2.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "8.23.1",
+    "typescript": "^5.9.0"
+  }
+}
