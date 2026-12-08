@@ -260,7 +260,7 @@ Rules for every Phase 5 migration:
 
 The B3 work used the numbers 0010 to 0013 first, so the Phase 5 migrations planned as 0010 to 0015 are 0014 to 0019.
 0020 is a new forward migration: 0016 is not rewritten. A `win.determined` record written under 0016 to 0019 has no `patternCells` and stays valid.
-0020 status (2026-12-09): built, type-checked, unit tests passing; its PostgreSQL tests and its rehearsal in a separate new scratch database have NOT run yet (memory below the runner gate). Not applied to any persistent database.
+0020 status (2026-12-09): PARKED at physicalbackend/parked/0020/, outside the migrations folder, so the runner never applies it. The confirmation writes the 0016 form of win.determined (no patternCells). Bringing 0020 back needs its rehearsal in a separate scratch database and the owner's approval; the pg test files already list 0020 and must be run only after that.
 
 W2 status (2026-12-08). 0016 to 0018 are built and tested in throw-away `pt_` schemas only; they are not applied to any persistent database. Their tables refuse update, delete and truncate (the `pending -> paid` change arrives with P5-H), each row type is checked at COMMIT against its audit record, and each rollback script refuses to run while a later migration is recorded or while rows it would remove exist (for example a refund). Refunds apply only to cancellations made after 0018.
 

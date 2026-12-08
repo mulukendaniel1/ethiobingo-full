@@ -10,9 +10,8 @@
 //   4. every fingerprint must be the card's stored one: fingerprint_mismatch (422). A mismatch writes nothing.
 //   5. win_pending -> won (declare_win), one win per candidate, the settlement (domain/settlement.ts, from the round's sales, its
 //      operator_bp snapshot and the wins), one pending payout per win, then win.determined { command, from, to, version, cartelas,
-//      settlement, patternCells } and one payout.created { payoutId, cartelaNumber, amountSantim } per payout. patternCells (plan v4,
-//      migration 0020): per cartela, in the order of cartelas, the card positions its winning patterns cover. Never a player label:
-//      the audit trail keeps no name (0003; owner decision 2026-12-09).
+//      settlement } and one payout.created { payoutId, cartelaNumber, amountSantim } per payout. Never a player label: the audit
+//      trail keeps no name (0003). patternCells (plan v4) waits for migration 0020, parked in parked/0020 until rehearsed and approved.
 // reject: the paper does not match. A reason of 5 to 500 characters.
 //   1-2 as above (a replay is the same reason). 3. win_pending -> cancelled (reject_win) with the reason, win.rejected
 //   { command, from, to, version, reason }, then one refund per sale (cause win_rejected) with its refund.created record.
@@ -21,7 +20,7 @@
 // Never a player label or a seller in a result, an audit payload or an event (D9).
 import { randomUUID } from 'node:crypto';
 import { resolveCartela } from '../domain/cartela.ts';
-import { patternCells, type PatternId } from '../domain/patterns.ts';
+import type { PatternId } from '../domain/patterns.ts';
 import type { RoundState } from '../domain/roundStateMachine.ts';
 import { computeSettlement, type Settlement } from '../domain/settlement.ts';
 import { PostgresMoneyRepository, type DecisionCandidate, type PayoutView, type RefundView, type WinView } from '../db/moneyRepository.ts';
@@ -194,7 +193,7 @@ export class WinDecisionService {
         actorId,
         action: ROUND_AUDIT_ACTION.declare_win,
         roundId,
-        payload: { command: 'declare_win', from: cur.state, to: 'won', version: cur.version + 1, cartelas: want, settlement: { ...settlement }, patternCells: candidates.map((c) => patternCells(c.patterns)) },
+        payload: { command: 'declare_win', from: cur.state, to: 'won', version: cur.version + 1, cartelas: want, settlement: { ...settlement } },
       });
       for (const p of payouts) {
         await tx.audit.append({ actorId, action: PAYOUT_CREATED_ACTION, roundId, payload: { payoutId: p.id, cartelaNumber: p.cartelaNumber, amountSantim: settlement.perWinnerSantim } });
