@@ -59,6 +59,7 @@ const WIN_ROUTES: readonly string[] = ['GET /rounds/:roundId/win', 'POST /rounds
 const PAYMENT_ROUTES: readonly string[] = ['GET /money', 'GET /rounds/:roundId/payments', 'POST /payouts/:payoutId/paid', 'POST /refunds/:refundId/paid', 'POST /rounds/:roundId/close'];
 // P5-J (owner decision D4): the ended-round ball-order reveal and the integrity checks. Both are reads.
 const HISTORY_ROUTES: readonly string[] = ['GET /rounds/:roundId/reveal', 'GET /integrity'];
+const WIN_CHECK_ROUTE = 'GET /rounds/:roundId/win-check'; // WIN CHECK (owner approval 2026-12-09)
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -95,7 +96,7 @@ describe('the composed server: routes', () => {
       'the test helper lists the same 7 subscription routes');
     const mySubscription = ['GET /subscriptions/mine', 'POST /subscriptions/payments']; // the operator's own (subscription.pay)
     assert.deepEqual(MY_SUBSCRIPTION_ROUTES.map(([m, p]) => `${m} ${p}`).sort(), [...mySubscription].sort(), 'the test helper lists the same 2 operator subscription routes');
-    const claims = ['GET /rounds/:roundId/claims', 'POST /rounds/:roundId/claims']; // W1d check, W1e board
+    const claims = ['GET /rounds/:roundId/claims', 'POST /rounds/:roundId/claims', 'GET /rounds/:roundId/win-check']; // W1d check, W1e board, WIN CHECK
     assert.deepEqual(CLAIM_ROUTES.map(([m, p]) => `${m} ${p.replace('/r-1/', '/:roundId/')}`), claims, 'the test helper lists the same claim routes');
     const dashboard = ['GET /dashboard'];
     assert.deepEqual(DASHBOARD_ROUTES.map(([m, p]) => `${m} ${p}`), dashboard, 'the test helper lists the same dashboard route');
@@ -119,9 +120,13 @@ describe('the composed server: routes', () => {
       if (WIN_ROUTES.includes(r)) continue; // W2: the main admin's confirm and reject, and the decision view
       if (PAYMENT_ROUTES.includes(r)) continue; // P5-H: checked below
       if (HISTORY_ROUTES.includes(r)) continue; // P5-J: checked below
+      if (r === WIN_CHECK_ROUTE) continue; // WIN CHECK (owner approval 2026-12-09): checked below
       assert.doesNotMatch(r, banned, r);
     }
-    assert.deepEqual(routeList().filter((r) => /win/i.test(r)), [...WIN_ROUTES].sort()); // nothing else names a win
+    assert.deepEqual(routeList().filter((r) => /win/i.test(r)), [...WIN_ROUTES, WIN_CHECK_ROUTE].sort()); // nothing else names a win
+    // WIN CHECK: a GET (a read under claim.check), and apart from /win-check it names nothing banned.
+    assert.match(WIN_CHECK_ROUTE, /^GET /);
+    assert.doesNotMatch(WIN_CHECK_ROUTE.replace('/win-check', ''), banned);
     for (const r of WIN_ROUTES) assert.doesNotMatch(r.replace('/win', ''), banned, r);
     // P5-H: only these name a payout or a refund, and none names settle, a void or a transition.
     assert.deepEqual(routeList().filter((r) => /payout|refund/i.test(r)), ['POST /payouts/:payoutId/paid', 'POST /refunds/:refundId/paid']);

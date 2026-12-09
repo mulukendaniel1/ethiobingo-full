@@ -163,6 +163,22 @@ const claimBoard = (v) => {
     total: count(b['total']),
   };
 };
+/**
+ * WIN CHECK: GET /rounds/:roundId/win-check (src/routes/claims.ts winCheckDto): every sold cartela on the balls drawn so far, by the
+ * server's own detection. Cartela numbers, codes and patterns only. @param {unknown} v
+ */
+const winCheckView = (v) => {
+  const b = obj(v);
+  const r = obj(b['round']);
+  return {
+    round: { id: str(r['id']), roundNumber: int(r['roundNumber']), state: oneOf(ROUND_STATES)(r['state']), drawCount: count(r['drawCount']) },
+    soldCount: count(b['soldCount']),
+    patterns: list(oneOf(PATTERN_IDS))(b['patterns']),
+    winners: list((x) => { const c = obj(x); return { cartelaNumber: int(c['cartelaNumber']), cartelaCode: str(c['cartelaCode']), patterns: list(oneOf(PATTERN_IDS))(c['patterns']) }; })(b['winners']),
+    fault: nullable((x) => { const f = obj(x); return { code: str(f['code']), cartelaNumber: nullable(int)(f['cartelaNumber']) }; })(b['fault']),
+    matchesDetection: bool(b['matchesDetection']),
+  };
+};
 /** W2: a decision as POST /rounds/:id/win/confirm and /reject answer it (src/routes/wins.ts winDecisionDto): what was decided and the round. @param {unknown} v */
 const winDecision = (v) => {
   const b = obj(v);
@@ -778,6 +794,8 @@ export function createApi(opts) {
     // clientRequestId are sent: the result is the server's own. A repeat of the same clientRequestId answers the original check;
     // the same cartela at the same draw count answers with the original check too (duplicate: true).
     claimBoard: (/** @type {string} */ id, /** @type {CallOptions} */ o) => get(`/rounds/${idSegment(id, 'roundId')}/claims`, claimBoard, o),
+    // WIN CHECK (owner approval 2026-12-09): a read under claim.check. It changes nothing; the answer is the server's own.
+    winCheck: (/** @type {string} */ id, /** @type {CallOptions} */ o) => get(`/rounds/${idSegment(id, 'roundId')}/win-check`, winCheckView, o),
     checkClaim: (/** @type {string} */ id, /** @type {{ cartela: string | number, clientRequestId: string }} */ c, /** @type {CallOptions} */ o) =>
       post(`/rounds/${idSegment(id, 'roundId')}/claims`, { cartela: c.cartela, clientRequestId: c.clientRequestId }, (v) => {
         const b = obj(v);
@@ -826,6 +844,7 @@ export const ROUTES = Object.freeze([
   'GET /rounds/:roundId/draws', 'POST /rounds/:roundId/draws', 'POST /rounds/:roundId/draws/keyed', 'POST /rounds/:roundId/auto/heartbeat',
   'GET /cartelas', 'GET /cartelas/:cartela', 'POST /cartelas', 'GET /rounds/:roundId/sales', 'POST /rounds/:roundId/sales',
   'GET /rounds/:roundId/claims', 'POST /rounds/:roundId/claims', // W1e
+  'GET /rounds/:roundId/win-check', // WIN CHECK: a read
   'POST /rounds/:roundId/win/confirm', 'POST /rounds/:roundId/win/reject', // W2
   'GET /money', 'POST /payouts/:payoutId/paid', 'POST /refunds/:refundId/paid', 'POST /rounds/:roundId/close', // P5-H
   'GET /rounds/:roundId/win', 'GET /rounds/:roundId/payments', 'GET /rounds/:roundId/reveal', 'GET /integrity', // P5-J: reads only

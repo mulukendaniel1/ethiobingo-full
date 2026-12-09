@@ -23,7 +23,9 @@ import {
   ClaimRoundNotFoundError,
   ClaimService,
   type ClaimBoardReads,
+  type WinCheckReads,
 } from '../src/services/claimService.ts';
+import { generateCells, positionOfCell, seededRng } from '../src/domain/cardDeck.ts';
 
 interface State {
   checks: ClaimCheckView[];
@@ -384,5 +386,67 @@ describe('ClaimService.board (W1e)', () => {
   test('candidates on a round that cannot hold them (stored data damaged) are refused, never shown', async () => {
     const e = await refusal(boardFake('drawing').svc.board('r1'));
     assert.ok(e instanceof DetectionStateError, String(e));
+  });
+});
+
+// WIN CHECK (owner approval 2026-12-09): a read on one snapshot, never a transaction; compared with the detection the draws stored.
+describe('ClaimService.winCheck (WIN CHECK)', () => {
+  const cells = generateCells(seededRng(1));
+  const row1 = [0, 1, 2, 3, 4].map((pos) => cells[cells.findIndex((_, k) => positionOfCell(k) === pos)]!);
+  const other = Array.from({ length: 75 }, (_, i) => i + 1).filter((x) => !cells.includes(x)).slice(0, 3);
+
+  function fake(opts: { exists?: boolean; drawn?: number[]; stored?: { cartelaNumber: number; patterns: string[] }[] | null; deck?: number | null; sold?: number[] } = {}) {
+    const calls: string[] = [];
+    let reads = 0;
+    const winCheckReads = (_q: SqlQueryable): WinCheckReads => ({
+      round: async (id) => (calls.push('round'), opts.exists === false ? null : ({ id, roundNumber: 12, state: 'win_pending', deckId: opts.deck === undefined ? 1 : opts.deck } as unknown as RoundView)),
+      balls: async () => (calls.push('balls'), opts.drawn ?? [...other, ...row1]),
+      soldCards: async () => (calls.push('soldCards'), (opts.sold ?? [7, 212]).map((n) => ({ cartelaNumber: n, cells }))),
+      selection: async () => (calls.push('selection'), ['row1']),
+      detection: async () => (calls.push('detection'), opts.stored === null ? null : {
+        drawSeq: 8, ball: row1[4]!, detectedAt: '2026-12-09T10:00:00.000Z',
+        candidates: (opts.stored ?? [{ cartelaNumber: 7, patterns: ['row1'] }, { cartelaNumber: 212, patterns: ['row1'] }]).map((c) => ({ ...c, drawSeq: 8 })),
+      } as never),
+    });
+    const f = new Fake();
+    const svc = new ClaimService({ uow: f, db: {} as SqlQueryable, read: async (fn) => (reads++, fn({} as SqlQueryable)), winCheckReads });
+    return { svc, calls, f, reads: () => reads };
+  }
+
+  test('every sold card on the drawn balls: the winners with codes and patterns; one snapshot, no transaction; matches the stored detection', async () => {
+    const w = fake();
+    const r = await w.svc.winCheck('r1');
+    assert.equal(w.reads(), 1);
+    assert.equal(w.f.runs, 0, 'never a transaction: nothing is written');
+    assert.deepEqual(w.calls, ['round', 'balls', 'soldCards', 'selection', 'detection']);
+    assert.deepEqual(r, {
+      round: { id: 'r1', roundNumber: 12, state: 'win_pending', drawCount: 8 }, soldCount: 2, patterns: ['row1'],
+      winners: [{ cartelaNumber: 7, cartelaCode: formatCartelaCode(7), patterns: ['row1'] }, { cartelaNumber: 212, cartelaCode: formatCartelaCode(212), patterns: ['row1'] }],
+      fault: null, matchesDetection: true,
+    });
+  });
+
+  test('no winner on the drawn balls and none stored: matches; one short of the pattern: no winner', async () => {
+    const r = await fake({ drawn: [...other, ...row1.slice(0, 4)], stored: null }).svc.winCheck('r1');
+    assert.deepEqual([r.winners, r.fault, r.matchesDetection, r.round.drawCount], [[], null, true, 7]);
+  });
+
+  test('a stored detection that differs from the recomputed winners is reported as a mismatch, never repaired', async () => {
+    const r = await fake({ stored: [{ cartelaNumber: 7, patterns: ['row1'] }] }).svc.winCheck('r1');
+    assert.equal(r.winners.length, 2);
+    assert.equal(r.matchesDetection, false);
+  });
+
+  test('a card complete before the last ball is a fault with its cartela; no winners are claimed', async () => {
+    const r = await fake({ drawn: [...row1, ...other], sold: [7] }).svc.winCheck('r1');
+    assert.deepEqual([r.winners, r.fault, r.matchesDetection], [[], { code: 'already_complete', cartelaNumber: 7 }, false]);
+  });
+
+  test('a round without a deck has no sold card to check; an unknown round is 404; a bad id is refused before any read', async () => {
+    assert.deepEqual((await fake({ deck: null, stored: null }).svc.winCheck('r1')).soldCount, 0);
+    await assert.rejects(fake({ exists: false }).svc.winCheck('r1'), ClaimRoundNotFoundError);
+    const w = fake();
+    for (const bad of ['', 'a b', 7, null, 'x'.repeat(65)]) await assert.rejects(w.svc.winCheck(bad), ClaimInputError);
+    assert.equal(w.reads(), 0);
   });
 });

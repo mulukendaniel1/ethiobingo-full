@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateCells, positionOfCell, seededRng, type Rng } from '../src/domain/cardDeck.ts';
 import { PATTERN_IDS, type PatternId } from '../src/domain/patterns.ts';
-import { WinDetectionError, candidateCartelas, detectWinners, type SoldCard } from '../src/domain/winDetection.ts';
+import { WinDetectionError, candidateCartelas, detectWinners, winCheck, type SoldCard } from '../src/domain/winDetection.ts';
 
 // RULES.md "Winning patterns", copied by hand. Cell 12 is the free centre.
 const RULES_CELLS: Readonly<Record<PatternId, readonly number[]>> = {
@@ -166,5 +166,53 @@ describe('winner detection: generated rounds against a brute-force scan of RULES
       }
       assert.deepEqual(got === null ? null : { k: got.k, winners: [...got.winners] }, want === null ? null : { k: want.k, winners: [...want.winners].sort((x, y) => x[0] - y[0]) }, `round ${round}`);
     }
+  });
+});
+
+// WIN CHECK (owner approval 2026-12-09): detectWinners with the last ball drawn, over every sold card. Read only.
+describe('WIN CHECK: every sold card on the balls drawn so far', () => {
+  const a = card(17, 1);
+  const b = card(31, 2);
+  const row1 = numbersOf(a.cells, 'row1');
+  const others = (exclude: readonly number[], n: number) => { // n balls that are on neither card, so they complete nothing
+    const on = new Set([...a.cells, ...b.cells, ...exclude]);
+    return Array.from({ length: 75 }, (_, i) => i + 1).filter((x) => !on.has(x)).slice(0, n);
+  };
+
+  test('a card whose selected pattern the last ball completed is a winner, with the pattern', () => {
+    const drawn = [...others(row1, 3), ...row1];
+    assert.deepEqual(winCheck({ cards: [a, b], drawn, patterns: ['row1'] }), { ok: true, winners: [{ cartelaNumber: 17, patterns: ['row1'] }] }, 'cartela 31 is sold too, not complete');
+  });
+
+  test('a card that completes no selected pattern is not a winner; a pattern that is not selected does not count', () => {
+    const drawn = [...others(row1, 3), ...row1];
+    assert.deepEqual(winCheck({ cards: [b], drawn, patterns: ['row1'] }), { ok: true, winners: [] }, 'cartela 31 alone: no winner');
+    assert.deepEqual(winCheck({ cards: [a], drawn, patterns: ['colB'] }), { ok: true, winners: [] }, 'row1 complete, but only colB selected');
+    assert.deepEqual(winCheck({ cards: [a], drawn: row1.slice(0, 4), patterns: ['row1'] }), { ok: true, winners: [] }, 'one number short');
+  });
+
+  test('several cards completed by the same last ball are all winners, ascending, each once with all its patterns', () => {
+    const twin: SoldCard = { cartelaNumber: 5, cells: a.cells }; // the same numbers on another cartela: both complete together
+    const drawn = [...others(row1, 2), ...row1];
+    const r = winCheck({ cards: [a, twin], drawn, patterns: ['row1', 'colB'] });
+    assert.deepEqual(r, { ok: true, winners: [{ cartelaNumber: 5, patterns: ['row1'] }, { cartelaNumber: 17, patterns: ['row1'] }] });
+  });
+
+  test('no draw, no sold card: no winner; sold cards with no selection: a reported fault, not a guess', () => {
+    assert.deepEqual(winCheck({ cards: [a], drawn: [], patterns: ['row1'] }), { ok: true, winners: [] });
+    assert.deepEqual(winCheck({ cards: [], drawn: row1, patterns: ['row1'] }), { ok: true, winners: [] });
+    assert.deepEqual(winCheck({ cards: [a], drawn: row1, patterns: null }), { ok: false, fault: 'invalid_patterns', cartelaNumber: null });
+  });
+
+  test('a card already complete before the last ball (a draw went unchecked) is reported as a fault with its cartela, never as a winner', () => {
+    const drawn = [...row1, ...others(row1, 1)];
+    assert.deepEqual(winCheck({ cards: [a], drawn, patterns: ['row1'] }), { ok: false, fault: 'already_complete', cartelaNumber: 17 });
+    assert.deepEqual(winCheck({ cards: [a, { ...a }], drawn: row1, patterns: ['row1'] }), { ok: false, fault: 'duplicate_card', cartelaNumber: 17 }, 'a cartela listed twice');
+  });
+
+  test('the same input always gives the same answer (a repeated check changes nothing)', () => {
+    const drawn = [...others(row1, 3), ...row1];
+    const input = { cards: [a, b], drawn, patterns: ['row1'] as PatternId[] };
+    assert.deepEqual(winCheck(input), winCheck(input));
   });
 });

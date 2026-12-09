@@ -24,6 +24,7 @@ import { KEYED_TEXT, firstEntry, parseBall, stillValid } from './keyedEntry.js';
 import { stateLabel } from './overviewView.js';
 import { DRAWS_BUSY, DRAW_HINT, ROUND_BUSY, ballLetter, drawState, drawsOf, liveRoundOf } from './roundActions.js';
 import { NOT_AVAILABLE, OFFERED_DRAW_MODES, drawKind, drawModeLabel, formatEtb, isAutoMode, roundButtons } from './rules.js';
+import { WIN_CHECK_BUSY, WIN_CHECK_LABEL, mayWinCheck, winCheckLines, winCheckStateOf } from './winCheck.js';
 
 /** @typedef {import('./store.js').DashboardState} DashboardState */
 /** @typedef {import('./keyedEntry.js').HeldEntry} HeldEntry */
@@ -38,6 +39,7 @@ import { NOT_AVAILABLE, OFFERED_DRAW_MODES, drawKind, drawModeLabel, formatEtb, 
  * @property {(entry: { held: HeldEntry, second: string }) => Promise<boolean>} onDrawKeyed  both entries (P5-D); true when drawn
  * @property {() => unknown} onReload
  * @property {() => AutoView | null} [autoView]  P5-E: what autoDraw.js last saw of the live auto round
+ * @property {() => unknown} [onWinCheck]  WIN CHECK: the server checks every sold cartela (winCheck.js); never decides anything
  */
 
 /** @param {Document} doc @param {Element} parent @param {readonly (Node | null)[]} nodes */
@@ -99,6 +101,9 @@ export function buildRoundPanel(doc, h) {
   }, 'secondary');
   const pause = button(doc, 'Pause', 'round-pause', () => void h.onCommand('pause'), 'secondary');
   const resume = button(doc, 'Resume', 'round-resume', () => void h.onCommand('resume'));
+  // WIN CHECK (owner approval 2026-12-09): the gold button beside Resume; its answer is shown below the commands.
+  const winCheckButton = button(doc, WIN_CHECK_LABEL, 'round-win-check', () => void h.onWinCheck?.());
+  const winCheckBox = el(doc, 'div', { attrs: { 'aria-live': 'polite', 'data-role': 'win-check-result' } });
   const commands = el(doc, 'div', { attrs: { class: 'header-controls', 'data-role': 'round-commands' } });
   const commandHint = el(doc, 'p', { attrs: { class: 'note', 'data-role': 'round-hint' } });
 
@@ -181,7 +186,7 @@ export function buildRoundPanel(doc, h) {
     el(doc, 'div', { attrs: { class: 'overview-head' } }, el(doc, 'h2', {}, 'Round control'), reload),
     el(doc, 'div', { attrs: { class: 'grid' } },
       el(doc, 'article', { attrs: { class: 'card round', 'data-role': 'round-control' } },
-        el(doc, 'h3', {}, 'Current round'), status, createBox, commands, commandHint, drawBox, drawHint),
+        el(doc, 'h3', {}, 'Current round'), status, createBox, commands, commandHint, winCheckBox, drawBox, drawHint),
       el(doc, 'article', { attrs: { class: 'card', 'data-role': 'draw-history' } }, el(doc, 'h3', {}, 'Drawn balls'), listInfo, list),
       el(doc, 'article', { attrs: { class: 'card', 'data-role': 'round-notes' } },
         el(doc, 'h3', {}, 'Not in this version'),
@@ -239,6 +244,8 @@ export function buildRoundPanel(doc, h) {
     startConfirm.disabled = busy || !b.start;
     pause.disabled = busy || !b.pause;
     resume.disabled = busy || !b.resume;
+    const checkable = h.onWinCheck !== undefined && live !== null && mayWinCheck(s, live.round);
+    winCheckButton.disabled = s.busy[WIN_CHECK_BUSY] === true;
     if (live === null) {
       place(doc, commands, []);
       commandHint.textContent = '';
@@ -247,10 +254,25 @@ export function buildRoundPanel(doc, h) {
       place(doc, commands, [startQuestion, startConfirm, startCancel]);
       commandHint.textContent = '';
     } else {
-      place(doc, commands, [has('round.start') ? start : null, has('round.pause') ? pause : null, has('round.resume') ? resume : null]);
+      place(doc, commands, [has('round.start') ? start : null, has('round.pause') ? pause : null, has('round.resume') ? resume : null, checkable ? winCheckButton : null]);
       commandHint.textContent = live.round.state === 'selling' && has('round.start')
         ? (live.saleCount < 1 ? 'Start needs at least 1 sold cartela.' : 'Start closes selling: no more cartelas can be sold in this round.')
         : '';
+    }
+
+    // WIN CHECK: the last answer for this live round (cartela numbers, codes and pattern names only), or why it failed
+    const wc = winCheckStateOf(s);
+    if (!checkable || live === null || wc.roundId !== live.round.id || (wc.result === null && wc.error === null)) {
+      setChildren(doc, winCheckBox);
+    } else if (wc.result === null) {
+      setChildren(doc, winCheckBox, el(doc, 'p', { attrs: { class: 'note', 'data-role': 'win-check-error' } }, wc.error ?? ''));
+    } else {
+      const lines = winCheckLines(wc.result);
+      setChildren(doc, winCheckBox,
+        el(doc, 'p', { attrs: { 'data-role': 'win-check-heading' } }, el(doc, 'strong', {}, lines.heading)),
+        ...(lines.winners.length === 0 ? [] : [el(doc, 'ul', { attrs: { 'data-role': 'win-check-winners' } }, ...lines.winners.map((w) => el(doc, 'li', {}, w)))]),
+        el(doc, 'p', { attrs: { class: 'note', 'data-role': 'win-check-note' } }, lines.note),
+      );
     }
 
     // drawing: by hand, the server's next ball or the number typed from the machine (twice, P5-D); an auto round: the server

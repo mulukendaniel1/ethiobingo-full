@@ -87,3 +87,25 @@ export function detectWinners(input: {
 export function candidateCartelas(candidates: readonly WinCandidate[]): number[] {
   return candidates.map((c) => c.cartelaNumber).sort((a, b) => a - b);
 }
+
+// WIN CHECK (owner approval 2026-12-09): the operator's on-demand check of every sold card on the balls drawn so far. It reuses
+// detectWinners unchanged, with the last ball drawn as "this ball": a draw stops the round at the first ball that completes a sold
+// card, so the winners at any moment are exactly the cards the last ball completed. Read only: it never moves a round.
+//   winners  the cards the last ball completed, ascending (empty with no draw, no sold card or no winner)
+//   fault    a detection the server refuses (for example already_complete: a card was complete before the last ball, so a draw went
+//            unchecked); reported, never hidden and never guessed around
+export type WinCheckOutcome =
+  | { readonly ok: true; readonly winners: readonly WinCandidate[] }
+  | { readonly ok: false; readonly fault: WinDetectionFailure; readonly cartelaNumber: number | null };
+
+export function winCheck(input: { readonly cards: readonly SoldCard[]; readonly drawn: readonly number[]; readonly patterns: readonly PatternId[] | null }): WinCheckOutcome {
+  if (input.drawn.length === 0 || input.cards.length === 0) return { ok: true, winners: [] };
+  if (input.patterns === null) return { ok: false, fault: 'invalid_patterns', cartelaNumber: null };
+  try {
+    const winners = detectWinners({ cards: input.cards, drawnBefore: input.drawn.slice(0, -1), ball: input.drawn[input.drawn.length - 1]!, patterns: input.patterns });
+    return { ok: true, winners };
+  } catch (err) {
+    if (err instanceof WinDetectionError) return { ok: false, fault: err.code, cartelaNumber: err.cartelaNumber };
+    throw err;
+  }
+}

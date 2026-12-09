@@ -24,6 +24,12 @@
 // The claim board (W1e, board()): a read only, on one read snapshot. The round, its draw count, its detected win (the completing
 // ball and every candidate's cartela number and patterns, D9: never a player or a seller) with its status, and its newest checks
 // with their status and duplicate count. Nothing is written and nothing is locked.
+//
+// WIN CHECK (winCheck(), owner approval 2026-12-09): a read only, on one read snapshot, under the same permission. Every sold card
+// of the round against its selected patterns and the balls drawn so far, by domain/winDetection.ts winCheck (detectWinners with the
+// last ball). It never moves the round, never adds a candidate and writes nothing: the round stops only through the draw that
+// completes a card (drawService.ts). It also says whether its answer matches the detection the draws stored; a mismatch or a
+// fault is reported, never repaired. Cartela numbers, codes and patterns only: never a player, a seller or a ball order.
 import { randomUUID } from 'node:crypto';
 import { resolveCartela, formatCartelaCode, type CartelaInputFailure } from '../domain/cartela.ts';
 import { canCheckClaim, claimStatus, decideClaim, detectionStatus, isPendingConfirmation, type ClaimResult, type ClaimStatus, type DetectionStatus } from '../domain/claim.ts';
@@ -32,10 +38,12 @@ import type { PatternId } from '../domain/patterns.ts';
 import type { RoundState } from '../domain/roundStateMachine.ts';
 import { CLAIM_DUPLICATE_ACTION, PostgresClaimRepository, type ClaimCheckView, type ClaimListRow, type ClaimStore } from '../db/claimRepository.ts';
 import type { SqlQueryable } from '../db/pgTypes.ts';
+import { PostgresDrawRepository } from '../db/drawRepository.ts';
 import { PostgresRoundRepository, type RoundStore, type RoundView } from '../db/roundRepository.ts';
 import { CLIENT_REQUEST_ID_RE } from '../db/salesRepository.ts';
 import { TxDatabaseError } from '../db/unitOfWork.ts';
 import { PostgresWinRepository, type WinDetectionView } from '../db/winRepository.ts';
+import { winCheck, type SoldCard, type WinDetectionFailure } from '../domain/winDetection.ts';
 import type { TxRunner } from './roundService.ts';
 
 export const CLAIM_CHECKED_ACTION = 'claim.checked';
@@ -142,6 +150,24 @@ export interface ClaimBoardReads {
   checks(roundId: string, limit: number): Promise<{ readonly checks: readonly ClaimListRow[]; readonly total: number }>;
 }
 
+// WIN CHECK: its reads, all on one snapshot. PostgreSQL by default; unit tests pass a fake.
+export interface WinCheckReads {
+  round(roundId: string): Promise<RoundView | null>;
+  balls(roundId: string): Promise<readonly number[]>; // in draw order
+  soldCards(roundId: string, deckId: number): Promise<readonly SoldCard[]>;
+  selection(roundId: string): Promise<readonly PatternId[] | null>;
+  detection(roundId: string): Promise<WinDetectionView | null>;
+}
+
+export interface WinCheckResult {
+  readonly round: { readonly id: string; readonly roundNumber: number; readonly state: RoundState; readonly drawCount: number };
+  readonly soldCount: number;
+  readonly patterns: readonly PatternId[]; // the round's selection, empty when it has none
+  readonly winners: readonly { readonly cartelaNumber: number; readonly cartelaCode: string; readonly patterns: readonly PatternId[] }[];
+  readonly fault: { readonly code: WinDetectionFailure; readonly cartelaNumber: number | null } | null;
+  readonly matchesDetection: boolean; // the winners are exactly the stored detection (cartelas and patterns); false with a fault
+}
+
 export const CLAIM_BOARD_LIMIT = 100; // the newest checks the board lists; `total` says how many the round has
 
 export interface ClaimListItem extends ClaimRecord {
@@ -172,6 +198,7 @@ export interface ClaimServiceOptions {
   // W1e: runs the board's reads on one read snapshot (server.ts: readSnapshot on the pool). Default: straight on `db`.
   readonly read?: <T>(fn: (q: SqlQueryable) => Promise<T>) => Promise<T>;
   readonly boardReads?: (q: SqlQueryable) => ClaimBoardReads; // default: the PostgreSQL repositories
+  readonly winCheckReads?: (q: SqlQueryable) => WinCheckReads; // default: the PostgreSQL repositories
 }
 
 function postgresBoardReads(q: SqlQueryable): ClaimBoardReads {
@@ -181,6 +208,17 @@ function postgresBoardReads(q: SqlQueryable): ClaimBoardReads {
     drawCount: (id) => claims.drawCount(id),
     detection: (id) => new PostgresWinRepository(q).detection(id),
     checks: (id, limit) => claims.listForRound(id, limit),
+  };
+}
+
+function postgresWinCheckReads(q: SqlQueryable): WinCheckReads {
+  const wins = new PostgresWinRepository(q);
+  return {
+    round: (id) => new PostgresRoundRepository(q).findById(id),
+    balls: async (id) => (await new PostgresDrawRepository(q).listDraws(id)).map((d) => d.ball),
+    soldCards: (id, deckId) => wins.soldCards(id, deckId),
+    selection: (id) => wins.selection(id),
+    detection: (id) => wins.detection(id),
   };
 }
 
@@ -220,6 +258,7 @@ export class ClaimService {
   readonly #newId: () => string;
   readonly #read: <T>(fn: (q: SqlQueryable) => Promise<T>) => Promise<T>;
   readonly #boardReads: (q: SqlQueryable) => ClaimBoardReads;
+  readonly #winCheckReads: (q: SqlQueryable) => WinCheckReads;
 
   constructor(opts: ClaimServiceOptions) {
     this.#uow = opts.uow;
@@ -228,6 +267,34 @@ export class ClaimService {
     this.#newId = opts.newId ?? randomUUID;
     this.#read = opts.read ?? ((fn) => fn(opts.db));
     this.#boardReads = opts.boardReads ?? postgresBoardReads;
+    this.#winCheckReads = opts.winCheckReads ?? postgresWinCheckReads;
+  }
+
+  // WIN CHECK (GET /rounds/:roundId/win-check): every sold card on the balls drawn so far. Any state; 404 for an unknown round.
+  async winCheck(roundIdInput: unknown): Promise<WinCheckResult> {
+    if (typeof roundIdInput !== 'string' || !ROUND_ID_RE.test(roundIdInput)) throw new ClaimInputError('roundId', 'invalid', 'round id must be 1 to 64 characters: letters, digits, _ . : -');
+    const roundId = roundIdInput;
+    return this.#read(async (q) => {
+      const reads = this.#winCheckReads(q);
+      const round = await reads.round(roundId);
+      if (round === null) throw new ClaimRoundNotFoundError(roundId);
+      const drawn = await reads.balls(roundId);
+      const cards = round.deckId === null ? [] : await reads.soldCards(roundId, round.deckId);
+      const patterns = await reads.selection(roundId);
+      const stored = await reads.detection(roundId);
+      const out = winCheck({ cards, drawn, patterns });
+      const winners = out.ok ? out.winners.map((w) => ({ cartelaNumber: w.cartelaNumber, cartelaCode: formatCartelaCode(w.cartelaNumber), patterns: [...w.patterns] })) : [];
+      const key = (l: readonly { readonly cartelaNumber: number; readonly patterns: readonly PatternId[] }[]) =>
+        JSON.stringify([...l].sort((a, b) => a.cartelaNumber - b.cartelaNumber).map((w) => [w.cartelaNumber, [...w.patterns]]));
+      return {
+        round: { id: round.id, roundNumber: round.roundNumber, state: round.state, drawCount: drawn.length },
+        soldCount: cards.length,
+        patterns: patterns === null ? [] : [...patterns],
+        winners,
+        fault: out.ok ? null : { code: out.fault, cartelaNumber: out.cartelaNumber },
+        matchesDetection: out.ok && key(winners) === key(stored === null ? [] : stored.candidates),
+      };
+    });
   }
 
   // W1e: the claim board of one round (GET /rounds/:roundId/claims). Any state: a round that never had a check shows none.

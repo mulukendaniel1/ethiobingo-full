@@ -10,7 +10,7 @@ import { jsonResponse } from '../auth/guard.ts';
 import { requireAccess, type AccessDeps } from '../http/access.ts';
 import { errorResponse } from '../http/errors.ts';
 import { idParam, readJsonObject } from '../http/request.ts';
-import type { ClaimBoard, ClaimListItem, ClaimRecord, ClaimService } from '../services/claimService.ts';
+import type { ClaimBoard, ClaimListItem, ClaimRecord, ClaimService, WinCheckResult } from '../services/claimService.ts';
 
 export interface ClaimRouteDeps extends AccessDeps {
   readonly claims: ClaimService;
@@ -50,8 +50,32 @@ export function claimBoardDto(b: ClaimBoard) {
   };
 }
 
+// WIN CHECK: the on-demand check as the dashboard sees it. Named fields only: never a player, a seller or a ball order.
+export function winCheckDto(w: WinCheckResult) {
+  return {
+    round: { id: w.round.id, roundNumber: w.round.roundNumber, state: w.round.state, drawCount: w.round.drawCount },
+    soldCount: w.soldCount,
+    patterns: [...w.patterns],
+    winners: w.winners.map((c) => ({ cartelaNumber: c.cartelaNumber, cartelaCode: c.cartelaCode, patterns: [...c.patterns] })),
+    fault: w.fault === null ? null : { code: w.fault.code, cartelaNumber: w.fault.cartelaNumber },
+    matchesDetection: w.matchesDetection,
+  };
+}
+
 export function createClaimHandlers(deps: ClaimRouteDeps) {
   return {
+    // GET /rounds/:roundId/win-check (WIN CHECK, owner approval 2026-12-09): a read under 'claim.check'. Writes nothing.
+    winCheck: (async (request, params = {}) => {
+      try {
+        const access = await requireAccess(deps, request, 'claim.check');
+        if (!access.ok) return access.response;
+        const roundId = idParam(params['roundId'], 'roundId');
+        return jsonResponse(200, winCheckDto(await deps.claims.winCheck(roundId)));
+      } catch (err) {
+        return errorResponse(err, deps.logger);
+      }
+    }) satisfies Handler,
+
     // GET /rounds/:roundId/claims (W1e): the claim board. 404 for a round that does not exist.
     board: (async (request, params = {}) => {
       try {

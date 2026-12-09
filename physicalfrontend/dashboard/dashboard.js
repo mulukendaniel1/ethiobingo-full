@@ -116,6 +116,7 @@ import { readConfig } from './config.js';
 import { el, setChildren } from './dom.js';
 import { historyDetailOf, makeHistoryActions } from './historyActions.js';
 import { makeRecordActions } from './recordActions.js';
+import { makeWinCheckActions } from './winCheck.js';
 import { buildRecordSection } from './recordView.js';
 import { buildHistorySection } from './historyView.js';
 import { createLiveUpdates } from './events.js';
@@ -125,7 +126,7 @@ import { buildSalePanel } from './saleView.js';
 import { TAB_IDS, buildNav } from './navView.js';
 import { renderOverview } from './overviewView.js';
 import { makePinActions } from './pinActions.js';
-import { drawsOf, makeRoundActions } from './roundActions.js';
+import { drawsOf, liveRoundOf, makeRoundActions } from './roundActions.js';
 import { buildRoundPanel } from './roundView.js';
 import { createSession } from './session.js';
 import { makeSettingsActions } from './settingsActions.js';
@@ -268,6 +269,7 @@ export function startDashboard(env) {
   const myPaymentActions = makeMyPaymentActions({ api, store, say: sayIn('Subscription'), notAllowed });
   const historyActions = makeHistoryActions({ api, store, notAllowed });
   const recordActions = makeRecordActions({ api, store, notAllowed }); // P5-J: the record of an ended round, read only
+  const winCheckActions = makeWinCheckActions({ api, store, notAllowed }); // WIN CHECK: the server checks every sold cartela, read only
   const patternActions = makePatternActions({ api, store, say: sayIn('Round'), notAllowed, reloadOverview: () => loadOverview() });
   const claimActions = makeClaimActions({ api, store, say: sayIn('Claims'), notAllowed, reloadOverview: () => loadOverview() }); // W1e; W2: the decision
   const moneyActions = makeMoneyActions({ api, store, say: sayIn('Money'), notAllowed, reloadOverview: () => loadOverview() }); // P5-H
@@ -468,6 +470,7 @@ export function startDashboard(env) {
     onDrawKeyed: (text) => actions.keyedBall(text),
     onReload: () => actions.reload(),
     autoView: () => autoControl.view(),
+    onWinCheck: () => { const live = liveRoundOf(store.get()); return winCheckActions.check(live === null ? null : live.round); },
   });
   const patternCard = buildPatternCard(doc, {
     onSave: (roundId, roundNumber, picked, expectedRevision, pin) => patternActions.save(roundId, roundNumber, picked, expectedRevision, pin),

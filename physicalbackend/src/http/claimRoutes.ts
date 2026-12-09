@@ -10,5 +10,6 @@ export function claimRoutes(deps: ClaimRouteDeps) {
   const h = createClaimHandlers(deps);
   return new Elysia({ name: 'physical-claims' })
     .get('/rounds/:roundId/claims', ({ request, params }) => h.board(request, params))
+    .get('/rounds/:roundId/win-check', ({ request, params }) => h.winCheck(request, params)) // WIN CHECK: a read
     .post('/rounds/:roundId/claims', ({ request, params }) => withSession(request, () => h.check(request, params)), { parse: 'none' });
 }

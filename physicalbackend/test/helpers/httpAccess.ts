@@ -210,6 +210,7 @@ export const DECK_ROUTES: ReadonlyArray<readonly [string, string, unknown?]> = [
 export const CLAIM_ROUTES: ReadonlyArray<readonly [string, string, unknown?]> = [
   ['GET', '/rounds/r-1/claims'],
   ['POST', '/rounds/r-1/claims', { cartela: 7, clientRequestId: 'claim-req-0001' }],
+  ['GET', '/rounds/r-1/win-check'], // WIN CHECK: a read
 ];
 
 // The winning pattern routes (P5-C), with a body that would be valid for each. r-1 stands for any round.
