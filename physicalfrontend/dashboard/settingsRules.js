@@ -4,7 +4,10 @@
 //   operator_commission_bp  basis points, shown as a percentage: 1 basis point is 0.01 %, so 1250 is 12.5 %. A percentage typed
 //                           by the main admin becomes basis points by string arithmetic on its digits (no floating point), with at
 //                           most two decimals; the range is the one the backend sends (min, max).
-//   auto_draw_interval_ms   shown in seconds, read only.
+//   auto_draw_interval_ms   shown in seconds. The main admin may change it (owner approval 2026-12-09): seconds typed become
+//                           milliseconds by string arithmetic on the digits (no floating point), at most three decimals; the range
+//                           is the one the backend sends (min, max, in ms). A change applies to auto rounds started after it: a
+//                           started round keeps the interval it copied at its start (migration 0009).
 // The backend decides again and is the authority. Nothing here holds or repeats a PIN.
 
 export const COMMISSION_KEY = 'operator_commission_bp';
@@ -52,6 +55,41 @@ export function checkCommissionInput(text, row) {
   if (p.bp < row.min || p.bp > row.max) return { ok: false, message: `The commission must be from ${bpToPercent(row.min)}% to ${bpToPercent(row.max)}%.` };
   if (row.approved && row.value === p.bp) return { ok: false, message: `The commission is already ${bpToPercent(p.bp)}%.` };
   return { ok: true, bp: p.bp };
+}
+
+/**
+ * A typed number of seconds as milliseconds: digits only, a point for decimals, at most three decimals. "4" -> 4000, "2.5" -> 2500.
+ * @param {unknown} text @returns {{ ok: true, ms: number } | { ok: false, reason: 'empty' | 'comma' | 'decimals' | 'format' }}
+ */
+export function secondsToMs(text) {
+  const t = typeof text === 'string' ? text.trim() : '';
+  if (t === '') return { ok: false, reason: 'empty' };
+  if (/^\d+,\d*$/.test(t)) return { ok: false, reason: 'comma' };
+  if (/^\d+\.\d{4,}$/.test(t)) return { ok: false, reason: 'decimals' };
+  const m = /^(\d{1,3})(?:\.(\d{1,3}))?$/.exec(t);
+  if (!m) return { ok: false, reason: 'format' };
+  return { ok: true, ms: Number(m[1]) * 1000 + Number((m[2] ?? '').padEnd(3, '0')) };
+}
+
+/** @type {Readonly<Record<'empty' | 'comma' | 'decimals' | 'format', string>>} */
+const SECONDS_PROBLEM = Object.freeze({
+  empty: 'Enter the interval in seconds, such as 4.',
+  comma: 'Use a point for decimals, such as 2.5.',
+  decimals: 'At most three decimals: 1 millisecond is 0.001 seconds.',
+  format: 'Enter the interval in seconds, such as 4.',
+});
+
+/**
+ * The interval form: seconds within the backend's range, and not the value already approved.
+ * @param {unknown} text @param {SettingRow} row
+ * @returns {{ ok: true, ms: number } | { ok: false, message: string }}
+ */
+export function checkIntervalInput(text, row) {
+  const s = secondsToMs(text);
+  if (!s.ok) return { ok: false, message: SECONDS_PROBLEM[s.reason] };
+  if (s.ms < row.min || s.ms > row.max) return { ok: false, message: `The interval must be from ${intervalText(row.min)} to ${intervalText(row.max)}.` };
+  if (row.approved && row.value === s.ms) return { ok: false, message: `The interval is already ${intervalText(s.ms)}.` };
+  return { ok: true, ms: s.ms };
 }
 
 /** The commission in words. @param {number | null} bp */

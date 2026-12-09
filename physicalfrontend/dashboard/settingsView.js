@@ -4,7 +4,10 @@
 //   commission   shown as a percentage with its basis points. The change form is offered only when this account's actions
 //                (GET /session) include settings.change, which only the main admin's do; the backend decides again (fresh
 //                check, PIN, version). The percentage becomes basis points in settingsRules.js (no floating point).
-//   interval     auto_draw_interval_ms, in seconds, read only for every role: this dashboard offers no automatic drawing.
+//   interval     auto_draw_interval_ms, in seconds. Owner approval 2026-12-09: the main admin may change it with the same form
+//                rules as the commission (settings.change, PIN, the version shown, so a change made meanwhile by another admin is
+//                refused, never overwritten). Seconds become milliseconds in settingsRules.js (no floating point). A change applies
+//                to auto rounds started after it; a started round keeps its own interval. Every other role sees it read only.
 //   other keys   any key this page does not know is shown read only, as its number.
 //   PIN          a password field that this page never fills in. On submit both values are read and the PIN field is emptied at
 //                once, before any check; the PIN is never kept here, never shown and never put into a message. The percentage
@@ -17,7 +20,7 @@ import { el, setChildren } from './dom.js';
 import { formatTimestamp } from './timeFormat.js';
 import { PIN_PROBLEM, PIN_LENGTH, checkPinFormat } from './pinRules.js';
 import { SETTINGS_BUSY, SETTING_SAVE_BUSY, settingsStateOf } from './settingsActions.js';
-import { COMMISSION_KEY, INTERVAL_KEY, bpToPercent, checkCommissionInput, commissionText, intervalText, percentToBp, statusText } from './settingsRules.js';
+import { COMMISSION_KEY, INTERVAL_KEY, bpToPercent, checkCommissionInput, checkIntervalInput, commissionText, intervalText, percentToBp, secondsToMs, statusText } from './settingsRules.js';
 
 /** @typedef {import('./store.js').DashboardState} DashboardState */
 /** @typedef {import('./settingsActions.js').SettingsOutcome} SettingsOutcome */
@@ -52,6 +55,7 @@ export function buildSettingsPanel(doc, h) {
   /** @type {DashboardState | null} */ let last = null;
   /** @type {unknown} */ let sessionKey = null;
   let notice = ''; // what the last save left to say on the card: a conflict kept the percentage, an outcome could not be confirmed
+  let intervalNotice = ''; // the same for the interval card
   const again = () => {
     if (last !== null) update(last);
   };
@@ -110,7 +114,7 @@ export function buildSettingsPanel(doc, h) {
           return;
         }
         notice = '';
-        void h.onSave(COMMISSION_KEY, c.bp, row.version, f.pin).then(apply);
+        void h.onSave(COMMISSION_KEY, c.bp, row.version, f.pin).then((o) => apply(o, 'commission'));
       },
     },
   },
@@ -124,9 +128,58 @@ export function buildSettingsPanel(doc, h) {
     el(doc, 'h3', {}, 'Operator commission'), commissionValue, commissionStatus, commissionRange, commissionRule, noticeLine, commissionBox, formError);
 
   const intervalValue = el(doc, 'p', { attrs: { 'data-role': 'interval-value' } });
+  const intervalRange = el(doc, 'p', { attrs: { class: 'note', 'data-role': 'interval-range' } });
+  const intervalRule = el(doc, 'p', { attrs: { class: 'note', 'data-role': 'interval-rule' } }, 'A change applies to automatic rounds started after it; a round that has started keeps its interval.');
+  const intervalReadOnly = el(doc, 'p', { attrs: { class: 'note', 'data-role': 'interval-read-only' } }, 'Only the main admin can change settings.');
+  const intervalNoticeLine = el(doc, 'p', { attrs: { class: 'note', 'aria-live': 'polite', 'data-role': 'interval-notice' } });
+  const intervalFormError = el(doc, 'p', { attrs: { class: 'note', 'aria-live': 'polite', 'data-role': 'interval-form-error' } });
+  const intervalPreview = el(doc, 'p', { attrs: { class: 'note', 'aria-live': 'polite', 'data-role': 'interval-preview' } });
+  const secondsField = /** @type {HTMLInputElement} */ (el(doc, 'input', {
+    attrs: { id: 'interval-seconds', name: 'interval-seconds', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', maxlength: '8', 'data-role': 'interval-seconds' },
+    on: { input: () => showIntervalPreview() },
+  }));
+  const intervalPinField = /** @type {HTMLInputElement} */ (el(doc, 'input', {
+    attrs: { id: 'interval-pin', name: 'interval-pin', type: 'password', inputmode: 'numeric', autocomplete: 'current-password', spellcheck: 'false', maxlength: String(PIN_LENGTH), 'data-role': 'interval-pin' },
+  }));
+  const intervalSubmit = /** @type {HTMLButtonElement} */ (el(doc, 'button', { attrs: { type: 'submit', 'data-role': 'interval-submit' } }, 'Save interval'));
+  const intervalForm = el(doc, 'form', {
+    attrs: { novalidate: true, 'aria-label': 'Change the automatic draw interval', 'data-role': 'interval-form' },
+    on: {
+      submit: (e) => {
+        e.preventDefault();
+        if (intervalSubmit.disabled) return;
+        const seconds = secondsField.value;
+        const pin = intervalPinField.value;
+        intervalPinField.value = ''; // at once, before anything else
+        intervalFormError.textContent = '';
+        const row = rowOf(INTERVAL_KEY);
+        if (row === null) return;
+        const c = checkIntervalInput(seconds, row);
+        if (!c.ok) {
+          intervalFormError.textContent = c.message;
+          return;
+        }
+        if (pin === '') {
+          intervalFormError.textContent = 'Enter your PIN to save.';
+          return;
+        }
+        const f = checkPinFormat(pin);
+        if (!f.ok) {
+          intervalFormError.textContent = `The PIN ${PIN_PROBLEM[f.reason]}.`;
+          return;
+        }
+        intervalNotice = '';
+        void h.onSave(INTERVAL_KEY, c.ms, row.version, f.pin).then((o) => apply(o, 'interval'));
+      },
+    },
+  },
+  el(doc, 'h3', {}, 'Change the interval'),
+  el(doc, 'label', { attrs: { for: 'interval-seconds' } }, 'New interval (seconds)'), secondsField, intervalPreview,
+  el(doc, 'label', { attrs: { for: 'interval-pin' } }, 'Your PIN'), intervalPinField,
+  intervalSubmit);
+  const intervalBox = el(doc, 'div', { attrs: { 'data-role': 'interval-box' } });
   const intervalCard = el(doc, 'article', { attrs: { class: 'card', 'data-role': 'interval-card' } },
-    el(doc, 'h3', {}, 'Automatic draw interval'), intervalValue,
-    el(doc, 'p', { attrs: { class: 'note' } }, 'Read only here: this dashboard offers no automatic drawing.'));
+    el(doc, 'h3', {}, 'Automatic draw interval'), intervalValue, intervalRange, intervalRule, intervalNoticeLine, intervalBox, intervalFormError);
 
   const otherList = el(doc, 'ul', { attrs: { 'data-role': 'other-settings' } });
   const otherCard = el(doc, 'article', { attrs: { class: 'card', 'data-role': 'other-card' } }, el(doc, 'h3', {}, 'Other settings'), otherList);
@@ -153,7 +206,18 @@ export function buildSettingsPanel(doc, h) {
     preview.textContent = `= ${p.bp} basis points (now ${row.value === null ? 'not approved' : `${bpToPercent(row.value)}%`})`;
   }
 
-  /** Empties the PIN, the percentage and what the form said. */
+  /** The typed seconds in milliseconds, beside the current interval. Holds no PIN. */
+  function showIntervalPreview() {
+    const row = rowOf(INTERVAL_KEY);
+    const s = secondsToMs(secondsField.value);
+    if (row === null || !s.ok) {
+      intervalPreview.textContent = '';
+      return;
+    }
+    intervalPreview.textContent = `= ${s.ms} ms (now ${intervalText(row.value)})`;
+  }
+
+  /** Empties both PINs, the typed values and what the forms said. */
   function clear() {
     pinField.value = '';
     percentField.value = '';
@@ -161,18 +225,33 @@ export function buildSettingsPanel(doc, h) {
     formError.textContent = '';
     notice = '';
     noticeLine.textContent = '';
+    intervalPinField.value = '';
+    secondsField.value = '';
+    intervalPreview.textContent = '';
+    intervalFormError.textContent = '';
+    intervalNotice = '';
+    intervalNoticeLine.textContent = '';
   }
 
-  /** What a save came to. A stale or busy one changes nothing. @param {SettingsOutcome} o */
-  function apply(o) {
+  /** What a save came to, for the form that sent it. A stale or busy one changes nothing. @param {SettingsOutcome} o @param {'commission' | 'interval'} which */
+  function apply(o, which) {
+    const typed = which === 'commission' ? 'the percentage' : 'the interval';
+    let said = '';
     if (o.kind === 'saved' || o.kind === 'matches') {
-      percentField.value = '';
-      preview.textContent = '';
+      if (which === 'commission') {
+        percentField.value = '';
+        preview.textContent = '';
+      } else {
+        secondsField.value = '';
+        intervalPreview.textContent = '';
+      }
     } else if (o.kind === 'conflict') {
-      notice = 'This request was not saved. The latest settings are shown; the percentage you typed is kept for review.';
+      said = `This request was not saved. The latest settings are shown; ${typed} you typed is kept for review.`;
     } else if (o.kind === 'uncertain') {
-      notice = 'The last save could not be confirmed. Nothing is sent again by itself: use Reload settings to check.';
+      said = 'The last save could not be confirmed. Nothing is sent again by itself: use Reload settings to check.';
     }
+    if (which === 'commission' && said !== '') notice = said;
+    if (which === 'interval' && said !== '') intervalNotice = said;
     again();
   }
 
@@ -192,6 +271,11 @@ export function buildSettingsPanel(doc, h) {
     pinField.disabled = saving || loading;
     submit.disabled = saving || loading;
     submit.textContent = saving ? 'Saving…' : 'Save commission';
+    secondsField.disabled = saving || loading;
+    intervalPinField.disabled = saving || loading;
+    intervalSubmit.disabled = saving || loading;
+    intervalSubmit.textContent = saving ? 'Saving…' : 'Save interval';
+    intervalNoticeLine.textContent = intervalNotice;
     loadLine.textContent = loading ? 'Loading the settings…' : list === null ? 'The settings are not loaded. Use Reload settings.' : '';
     noticeLine.textContent = notice;
     if (list === null) {
@@ -202,6 +286,7 @@ export function buildSettingsPanel(doc, h) {
     const commission = list.find((r) => r.key === COMMISSION_KEY) ?? null;
     const interval = list.find((r) => r.key === INTERVAL_KEY) ?? null;
     const others = list.filter((r) => r.key !== COMMISSION_KEY && r.key !== INTERVAL_KEY);
+    const mayChange = (s.sessionInfo?.actions ?? []).includes('settings.change');
 
     if (commission !== null) {
       commissionValue.textContent = commission.value === null
@@ -209,14 +294,21 @@ export function buildSettingsPanel(doc, h) {
         : `Commission: ${commissionText(commission.value)}.`;
       commissionStatus.textContent = `${statusText(commission)}${changedText(commission, timeZone)}.`;
       commissionRange.textContent = `Allowed: ${bpToPercent(commission.min)}% to ${bpToPercent(commission.max)}%, at most two decimals.`;
-      const mayChange = (s.sessionInfo?.actions ?? []).includes('settings.change');
       place(doc, commissionBox, [mayChange ? form : readOnlyLine]);
       if (!mayChange) {
         pinField.value = '';
         percentField.value = '';
       }
     }
-    if (interval !== null) intervalValue.textContent = `${intervalText(interval.value)} (${statusText(interval)}${changedText(interval, timeZone)}).`;
+    if (interval !== null) {
+      intervalValue.textContent = `${intervalText(interval.value)} (${statusText(interval)}${changedText(interval, timeZone)}).`;
+      intervalRange.textContent = `Allowed: ${intervalText(interval.min)} to ${intervalText(interval.max)}, at most three decimals.`;
+      place(doc, intervalBox, [mayChange ? intervalForm : intervalReadOnly]);
+      if (!mayChange) {
+        intervalPinField.value = '';
+        secondsField.value = '';
+      }
+    }
     setChildren(doc, otherList, others.map((r) => el(doc, 'li', {}, `${r.key}: ${r.value === null ? 'not set' : String(r.value)} (${statusText(r)})`)));
     place(doc, cards, [commission === null ? null : commissionCard, interval === null ? null : intervalCard, others.length === 0 ? null : otherCard]);
   }

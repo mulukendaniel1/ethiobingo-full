@@ -1,5 +1,6 @@
 // Stage S3e-2: settingsView.js on the fake DOM. The settings as text; the change form only for an account whose actions include
-// settings.change; the interval and any other key read only; the PIN a password field, emptied on submit (valid or not) and by
+// settings.change (owner approval 2026-12-09: the interval too, see settingsInterval.test.js); any other key read only; the PIN a
+// password field, emptied on submit (valid or not) and by
 // clear(); local checks send nothing; the percentage kept for review after a conflict, emptied once it is saved; disabled while
 // busy, each control checking it again; Reload on a click only; strings from the backend shown as text.
 import { describe, test } from 'node:test';
@@ -66,13 +67,13 @@ describe('the settings, as text', () => {
     assert.equal(all(t.panel.element).filter((e) => e.tagName === 'INPUT' || e.tagName === 'FORM').length, 0);
   });
 
-  test('the interval is read only for a main admin too; a commission not approved yet says so', () => {
+  test('a main admin gets a form for the commission and one for the interval (owner approval 2026-12-09); a commission not approved yet says so', () => {
     const t = setup({ list: [commission(null, 0), interval] });
     assert.equal(t.text('commission-value'), 'Not approved yet: rounds cannot be created until the main admin approves a commission.');
     assert.equal(t.text('commission-status'), 'not approved, no default.');
     const inputs = all(t.panel.element).filter((e) => e.tagName === 'INPUT').map((e) => e.getAttribute('data-role'));
-    assert.deepEqual(inputs, ['commission-percent', 'commission-pin'], 'no field for the interval');
-    assert.match(texts(t.role('interval-card')).join(' '), /Read only here/);
+    assert.deepEqual(inputs, ['commission-percent', 'commission-pin', 'interval-seconds', 'interval-pin'], 'each form its own PIN field');
+    assert.match(texts(t.role('interval-card')).join(' '), /a round that has started keeps its interval/);
   });
 
   test('a setting this page does not know is shown read only, as text', () => {
