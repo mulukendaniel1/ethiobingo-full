@@ -1,0 +1,4 @@
+6fc649d6630bbf2b7fe9b12135d6e225d29a0fa2d4474bfd0c251ec88d1b2531  physicalbackend/src/db/migrations/0002_physical_game_core.sql
+610473a34679de46af4296cb9be1811131062bdb57c71a982d8bfaefe1092e83  physicalbackend/test/pg.boot.test.ts
+c4ecfe5d9aa45e32c239102bf1e12f34d98cb6d955321514ca011e471bd5815e  physicalbackend/test/pg.gameCore.test.ts
+e4be93f96545ead44c17691f54cc7d71fbfcef4e793b4aeb86f1712d6d89c05d  physicalbackend/test/pg.txid.test.ts
