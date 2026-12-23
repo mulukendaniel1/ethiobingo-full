@@ -1,3 +1,4 @@
+
 // Stage S3a: the dashboard's HTTP client against fake servers. The token goes in the Authorization header only; no session means
 // no request; every error becomes an ApiError with the backend's code; malformed answers are refused and undocumented fields are
 // dropped; requests are cancelled with their session, by the caller or by the timeout; an answer that arrives after a sign-out
@@ -379,11 +380,39 @@ describe('dashboard api client', () => {
     await assert.rejects(createApi({ baseUrl: BASE, session: fakeSession(), fetchImpl: bad.fetchImpl }).mySubscription({}), (e) => e instanceof ApiError);
   });
 
+  // W2: the confirmation request contains cartela numbers and PIN only.
+  test('W2: confirmWin sends only cartela numbers and the PIN', async () => {
+    const s = server(json(409, {
+      error: 'Win is not pending',
+      code: 'win_not_pending',
+    }));
+
+    const api = createApi({
+      baseUrl: BASE,
+      session: fakeSession(),
+      fetchImpl: s.fetchImpl,
+    });
+
+    await rejects(
+      api.confirmWin(RID, [1, 9], '135790'),
+      'win_not_pending',
+      409
+    );
+
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.calls[0].url, `${BASE}/rounds/${RID}/win/confirm`);
+    assert.deepEqual(s.calls[0].body, {
+      cartelas: [1, 9],
+      pin: '135790',
+    });
+    assert.equal(JSON.stringify(s.calls[0].body).includes('fingerprint'), false);
+  });
+
   test('every wrapper reaches an audited route, and every audited route is mounted by the backend (read only)', async () => {
     const seen = new Set();
     const s = server(() => json(599, {}));
     const api = createApi({ baseUrl: BASE, session: fakeSession(), fetchImpl: s.fetchImpl });
-    const args = { roundWin: [RID], roundPayments: [RID], reveal: [RID], claimBoard: [RID], winCheck: [RID], checkClaim: [RID, { cartela: 7, clientRequestId: 'claim-req-0001' }], setSubscriptionGate: [true, 1, '1'], autoHeartbeat: [RID], roundStatus: [RID], roundPatterns: [RID], savePatterns: [RID, { patterns: ['row1'], expectedRevision: 0, clientRequestId: 'pat-req-0001' }, '1'], activateDeck: [2, 'deck-act-0001', '1'], createDeck: ['deck-req-0001', '1'], round: [RID], startRound: [RID], pauseRound: [RID], resumeRound: [RID], cancelRound: [RID, 'r', '1'], draws: [RID], drawNext: [RID, 0], drawKeyed: [RID, 0, 1, 1], sales: [RID], sell: [RID, { cartela: 1, playerLabel: 'a', clientRequestId: 'abcdefgh' }], cartela: ['7'], registerCartelas: ['1'], removeOperator: ['u1', '1'], resetOperatorPin: ['u1', '1'], addOperator: ['u1', '1'], changeSetting: ['operator_commission_bp', 1, 1, '1'], setPin: ['1'], changePin: ['1', '2'], createRound: ['manual-server'], rounds: [5], subscriptionHistory: [50], changePlan: ['7d', { priceSantim: 100, active: true, expectedVersion: 1 }, '1'], approvePayment: ['p1', 'r', 1, '1'], rejectPayment: ['p1', 'r', 1, '1'], suspendSubscription: ['u1', 'r', 1, '1'], reinstateSubscription: ['u1', 'r', 1, '1'], submitPayment: [{ plan: '7d', provider: 'cash', transactionId: null, priceSantim: 100 }], changePassword: ['a', 'b', 'b'], createOperatorAccount: [{ username: 'abebe', fullName: 'Abebe Kebede', phone: '0911223344', location: 'Bole' }, '1'], resetOperatorPassword: ['u1', '1'], confirmWin: [RID, [{ cartela: 7, fingerprint: '0a1b2c3d' }], '1'], rejectWin: [RID, 'paper does not match', '1'], payPayout: ['po-1', 'pay-req-0001', '1'], payRefund: ['rf-1', 'refund-req-0001', '1'], closeRound: [RID, '1'] }; // B3d: the account wrappers; W2: the win decision; P5-H: the money calls
+    const args = { roundWin: [RID], roundPayments: [RID], reveal: [RID], claimBoard: [RID], winCheck: [RID], checkClaim: [RID, { cartela: 7, clientRequestId: 'claim-req-0001' }], setSubscriptionGate: [true, 1, '1'], autoHeartbeat: [RID], roundStatus: [RID], roundPatterns: [RID], savePatterns: [RID, { patterns: ['row1'], expectedRevision: 0, clientRequestId: 'pat-req-0001' }, '1'], activateDeck: [2, 'deck-act-0001', '1'], createDeck: ['deck-req-0001', '1'], round: [RID], startRound: [RID], pauseRound: [RID], resumeRound: [RID], cancelRound: [RID, 'r', '1'], draws: [RID], drawNext: [RID, 0], drawKeyed: [RID, 0, 1, 1], sales: [RID], sell: [RID, { cartela: 1, playerLabel: 'a', clientRequestId: 'abcdefgh' }], cartela: ['7'], registerCartelas: ['1'], removeOperator: ['u1', '1'], resetOperatorPin: ['u1', '1'], addOperator: ['u1', '1'], changeSetting: ['operator_commission_bp', 1, 1, '1'], setPin: ['1'], changePin: ['1', '2'], createRound: ['manual-server'], rounds: [5], subscriptionHistory: [50], changePlan: ['7d', { priceSantim: 100, active: true, expectedVersion: 1 }, '1'], approvePayment: ['p1', 'r', 1, '1'], rejectPayment: ['p1', 'r', 1, '1'], suspendSubscription: ['u1', 'r', 1, '1'], reinstateSubscription: ['u1', 'r', 1, '1'], submitPayment: [{ plan: '7d', provider: 'cash', transactionId: null, priceSantim: 100 }], changePassword: ['a', 'b', 'b'], createOperatorAccount: [{ username: 'abebe', fullName: 'Abebe Kebede', phone: '0911223344', location: 'Bole' }, '1'], resetOperatorPassword: ['u1', '1'], confirmWin: [RID, [7], '1'], rejectWin: [RID, 'paper does not match', '1'], payPayout: ['po-1', 'pay-req-0001', '1'], payRefund: ['rf-1', 'refund-req-0001', '1'], closeRound: [RID, '1'] }; // B3d: the account wrappers; W2: the win decision; P5-H: the money calls
     for (const [name, fn] of Object.entries(api)) await fn(...(args[name] ?? [])).catch(() => undefined);
     for (const c of s.calls) {
       const path = new URL(c.url).pathname.replace(RID, ':roundId').replace(/^\/decks\/2\//, '/decks/:deckId/').replace(/\/operators\/u1/, '/operators/:userId').replace(/\/cartelas\/7$/, '/cartelas/:cartela').replace(/\/settings\/operator_commission_bp$/, '/settings/:key').replace(/\/plans\/7d$/, '/plans/:planCode').replace(/\/payments\/p1\//, '/payments/:paymentId/').replace(/^\/payouts\/po-1\//, '/payouts/:payoutId/').replace(/^\/refunds\/rf-1\//, '/refunds/:refundId/');

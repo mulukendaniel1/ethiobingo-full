@@ -1,5 +1,6 @@
+
 // W1e: claimView.js on the fake DOM. The detected win: candidate cartela numbers, codes and pattern names, the completing ball, the
-// round and the time, its status badge; Confirm and Reject shown disabled and marked "available in W2". The check form only with
+// round and the time, its status badge. Confirm and Reject shown disabled and marked "available in W2". The check form only with
 // claim.check while the round can be checked; a bad cartela sends nothing; disabled while a check runs; emptied by clear(), a
 // new session and after an answer. The checks with their status badges and duplicate counts; never a player, a seller or a
 // request id; text only.
@@ -37,7 +38,7 @@ function setup(o = {}) {
   const card = buildClaimCard(doc, {
     onCheck: async (roundId, roundNumber, cartela) => { sends.push({ roundId, roundNumber, cartela }); return o.outcome ?? { kind: 'checked', duplicate: false }; },
     onReload: async () => { reloads += 1; },
-    onDecide: async (roundId, roundNumber, what, pin) => { sends.push({ roundId, roundNumber, what, pin }); return o.decided ?? { kind: 'decided' }; }, // W2
+    onDecide: async (roundId, roundNumber, what, pin) => { sends.push({ roundId, roundNumber, what, pin }); return o.decided ?? { kind: 'decided' }; },
   });
   store.subscribe(card.update);
   card.update(store.get());
@@ -74,27 +75,38 @@ describe('claims card (W1e)', () => {
     assert.equal(t.sends.length, 0);
   });
 
-  test('W2: the main admin confirms with one fingerprint per candidate and the PIN; both are emptied at once; a bad fingerprint sends nothing', async () => {
+  test('W2: the main admin confirms detected cartela numbers with the PIN; no fingerprint fields exist', async () => {
     const ADMIN = { userId: 'u_a', isMainAdmin: true, role: 'main_admin', actions: ['dashboard.view', 'claim.check', 'win.declare'], pinSet: true };
     const t = setup({ info: ADMIN });
+
     assert.equal(t.role('win-confirm').disabled, false);
     t.role('win-confirm').dispatch('click');
-    const fields = all(t.card.element).filter((e) => e.getAttribute?.('data-role') === 'win-fingerprint');
-    assert.deepEqual(fields.map((f) => f.getAttribute('name')), ['win-fp-1', 'win-fp-9'], 'one field per candidate');
-    fields[0].value = '0A1B2C3D';
-    fields[1].value = 'nothex!!';
+
+    assert.notEqual(t.role('win-decide-form'), null);
+
+    const fingerprintFields = all(t.card.element).filter(
+      (e) => e.getAttribute?.('data-role') === 'win-fingerprint'
+    );
+
+    assert.deepEqual(fingerprintFields, [], 'no manual fingerprint fields');
+
     t.role('win-pin').value = '271828';
     t.role('win-decide-form').dispatch('submit');
-    assert.equal(t.sends.length, 0);
-    assert.match(t.text('win-decide-error'), /cartela 9/);
-    assert.deepEqual([fields[0].value, fields[1].value, t.role('win-pin').value], ['', '', ''], 'emptied at once');
-    fields[0].value = ' 0a1b2c3d ';
-    fields[1].value = 'FFFF0000';
-    t.role('win-pin').value = '271828';
-    t.role('win-decide-form').dispatch('submit');
+
     await Promise.resolve();
-    assert.deepEqual(t.sends, [{ roundId: 'r_1', roundNumber: 7, what: { kind: 'confirm', cards: [{ cartela: 1, fingerprint: '0a1b2c3d' }, { cartela: 9, fingerprint: 'ffff0000' }] }, pin: '271828' }]);
-    assert.doesNotMatch(texts(t.card.element).join(''), /271828|0a1b2c3d|ffff0000/i, 'nothing typed is shown');
+
+    assert.deepEqual(t.sends, [{
+      roundId: 'r_1',
+      roundNumber: 7,
+      what: { kind: 'confirm', cartelas: [1, 9] },
+      pin: '271828',
+    }]);
+
+    assert.doesNotMatch(
+      texts(t.card.element).join(''),
+      /271828|fingerprint|0a1b2c3d|ffff0000/i,
+      'PIN and fingerprints are never displayed'
+    );
   });
 
   test('W2: the main admin rejects with a reason of 5 to 500 characters and the PIN', async () => {
